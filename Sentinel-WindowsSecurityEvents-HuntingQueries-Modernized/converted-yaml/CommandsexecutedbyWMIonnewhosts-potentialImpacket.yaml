@@ -1,0 +1,20 @@
+name: CommandsexecutedbyWMIonnewhosts-potentialImpacket
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // Commands executed via WMI on new hosts — potential Impacket
+  let start = todatetime('{{StartTimeISO}}');
+  let end   = todatetime('{{EndTimeISO}}');
+  SecurityEvent
+  | where TimeGenerated between (start .. end)
+  | where EventID == 4688
+  | where ProcessName has "wmic" or CommandLine has "wmic"
+  | summarize FirstSeen = min(TimeGenerated), Count = count() by Computer, ProcessName, CommandLine
+  | order by FirstSeen asc
+version: 1.0.0-modernised

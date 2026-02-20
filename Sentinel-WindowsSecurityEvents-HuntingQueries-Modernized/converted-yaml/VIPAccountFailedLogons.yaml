@@ -1,0 +1,58 @@
+name: VIPAccountFailedLogons
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // VIP accounts: >=6 failed logons in 10 minutes — ASIM + Universal
+  let starttime = todatetime('{{StartTimeISO}}');
+  let endtime   = todatetime('{{EndTimeISO}}');
+  let window    = 10m;
+  let VIP = datatable (VIPUser:string, Domain:string) [
+    "Bob", "Domain",
+    "joe", "domain",
+    "MATT","DOMAIN"
+  ];
+  let VIPAccounts = VIP | extend Account = strcat(Domain, "\\", VIPUser);
+  let isimAuthenticationInstalled =
+    toscalar(union isfuzzy=true (datatable (Test:string) []),
+                          (imAuthentication | take 0) | getschema | count
+             | project Exists = (Count > 1));
+  let ASIM_Failures = () {
+    (datatable(exists:int)[1] | where isimAuthenticationInstalled)
+    | join kind=inner (
+        imAuthentication
+        | where TimeGenerated between (starttime .. endtime)
+        | where EventResult =~ "Failure"
+        | where LogonType in ("Interactive","Network","2","3")
+        | extend Account = strcat(tostring(TargetUserDomain), "\\", tostring(TargetUser))
+        | project TimeGenerated, Account
+    ) on $left.exists == 1
+    | project-away exists
+  };
+  let Native_Failures = () {
+    (datatable(exists:int)[1] | where not(isimAuthenticationInstalled))
+    | join kind=inner (
+        SecurityEvent
+        | where TimeGenerated between (starttime .. endtime)
+        | where EventID == 4625 and AccountType == "User"
+        | where LogonType in ("2","3")
+        | project TimeGenerated, Account
+    ) on $left.exists == 1
+    | project-away exists
+  };
+  let Failures = union isfuzzy=true ASIM_Failures(), Native_Failures();
+  VIPAccounts
+  | join kind=inner Failures on Account
+  | summarize
+      StartTimeUtc = min(TimeGenerated),
+      EndTimeUtc   = max(TimeGenerated),
+      FailedVIPLogons = count()
+      by Account, bin(TimeGenerated, window)
+  | where FailedVIPLogons >= 6
+  | extend NTDomain = tostring(split(Account, "\\", 0)), UserName = tostring(split(Account, "\\", 1))
+version: 1.0.0-modernised

@@ -1,0 +1,20 @@
+name: ExternalIPaddressinCommandLine
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // External IP Address in Command Line
+  let start = todatetime('{{StartTimeISO}}');
+  let end   = todatetime('{{EndTimeISO}}');
+  let IPRegex = @"(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)";
+  SecurityEvent
+  | where TimeGenerated between(start .. end)
+  | where EventID == 4688
+  | where CommandLine matches regex IPRegex
+  | extend ExtractedIP = extract(IPRegex, 0, CommandLine)
+version: 1.0.0-modernised

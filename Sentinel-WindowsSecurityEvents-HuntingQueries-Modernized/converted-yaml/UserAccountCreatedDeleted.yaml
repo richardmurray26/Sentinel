@@ -1,0 +1,46 @@
+name: UserAccountCreatedDeleted
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // UserAccountCreatedDeleted — ASIM + Universal
+  let start = todatetime('{{StartTimeISO}}');
+  let end   = todatetime('{{EndTimeISO}}');
+  let isimUMInstalled =
+      toscalar(union isfuzzy=true (datatable(x:string)[]),
+                               (vimUserManagement | take 0) | getschema | count
+               | project Exists = (Count > 1));
+  let ASIM_Events = () {
+    (datatable(exists:int)[1] | where isimUMInstalled)
+    | join kind=inner (
+        vimUserManagement
+        | where TimeGenerated between (start .. end)
+        | where EventType in ("UserCreated", "UserDeleted")
+        | project TimeGenerated, EventType, User = DstUserName, UserDomain = DstDomainName, Actor = SrcUserName
+    ) on $left.exists == 1
+    | project-away exists
+  };
+  let Native_Events = () {
+    (datatable(exists:int)[1] | where not(isimUMInstalled))
+    | join kind=inner (
+        SecurityEvent
+        | where TimeGenerated between (start .. end)
+        | where EventID in (4720, 4726)
+        | project TimeGenerated, 
+                  EventType = case(EventID == 4720, "UserCreated", "UserDeleted"),
+                  User = TargetUserName,
+                  UserDomain = TargetDomainName,
+                  Actor = SubjectUserName
+    ) on $left.exists == 1
+    | project-away exists
+  };
+  let AllEvents = union isfuzzy=true ASIM_Events(), Native_Events();
+  AllEvents
+  | summarize Events = make_set(EventType) by User, UserDomain, bin(TimeGenerated, 10m)
+  | where array_length(Events) > 1
+version: 1.0.0-modernised

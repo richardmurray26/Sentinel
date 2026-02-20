@@ -1,0 +1,18 @@
+// UsersOpenReadDeviceIdentityKey — ASIM + Universal
+let start = todatetime('{{StartTimeISO}}');
+let end   = todatetime('{{EndTimeISO}}');
+let isimReg =
+  toscalar(union isfuzzy=true (datatable(x:string)[]),
+                       (ASimRegistry | take 0) | getschema | count
+           | project Exists = (Count > 1));
+let KeyPattern = @"HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\DeviceIdentity";
+let ASIM_Reg = () {
+  (datatable(e:int)[1] | where isimReg)
+  | join kind=inner (
+      ASimRegistry
+      | where TimeGenerated between(start .. end)
+      | where RegistryKey has KeyPattern
+      | where EventType in ("RegistryValueRead","RegistryKeyOpened")
+  ) on $left.e == 1 | project-away e
+};
+ASIM_Reg

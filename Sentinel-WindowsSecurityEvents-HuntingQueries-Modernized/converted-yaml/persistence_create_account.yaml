@@ -1,0 +1,35 @@
+name: persistence_create_account
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // Persistence: Create Account — ASIM + Universal
+  let start = todatetime('{{StartTimeISO}}');
+  let end   = todatetime('{{EndTimeISO}}');
+  let isimUM =
+    toscalar(union isfuzzy=true (datatable(x:string)[]),
+                         (vimUserManagement | take 0) | getschema | count
+             | project Exists = (Count > 1));
+  let ASIM_Create = () {
+    (datatable(e:int)[1] | where isimUM)
+    | join kind=inner(
+        vimUserManagement
+        | where EventType == "UserCreated"
+        | where TimeGenerated between(start .. end)
+    ) on $left.e == 1 | project-away e
+  };
+  let Native_Create = () {
+    (datatable(e:int)[1] | where not(isimUM))
+    | join kind=inner(
+        SecurityEvent
+        | where EventID == 4720
+        | where TimeGenerated between(start .. end)
+    ) on $left.e == 1 | project-away e
+  };
+  union isfuzzy=true ASIM_Create(), Native_Create()
+version: 1.0.0-modernised

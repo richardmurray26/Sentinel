@@ -1,0 +1,49 @@
+// AD Account Lockouts — ASIM + Universal
+let starttime = todatetime('{{StartTimeISO}}');
+let endtime   = todatetime('{{EndTimeISO}}');
+let lookback  = starttime - 7d;
+let isimAuthenticationInstalled =
+    toscalar(union isfuzzy=true (datatable (Test:string) []),
+                          (imAuthentication | take 0) | getschema | count
+             | project Exists = (Count > 1));
+let ASIM_Lockouts = () {
+    (datatable(exists:int)[1] | where isimAuthenticationInstalled)
+    | join kind=inner (
+        imAuthentication
+        | where TimeGenerated between (lookback .. endtime)
+        | where EventResult =~ "Failure" or EventResult =~ "NA"
+        | where ResultDetails has_cs "lock" or ResultReason has_cs "lock"
+        | project
+            TimeGenerated,
+            Activity = coalesce(EventOriginalType, EventType),
+            Account  = tostring(TargetUser),
+            TargetSid = tostring(TargetUserSid),
+            TargetDomainName = tostring(TargetUserDomain),
+            SourceComputerId = tostring(SrcDvcId),
+            SourceDomainController = tostring(DstDvcHostname),
+            _ResourceId
+    ) on $left.exists == 1
+    | project-away exists
+};
+let Native_Lockouts = () {
+    (datatable(exists:int)[1] | where not(isimAuthenticationInstalled))
+    | join kind=inner (
+        SecurityEvent
+        | where TimeGenerated between (lookback .. endtime)
+        | where EventID == 4740
+        | project
+            TimeGenerated, Activity, Account, TargetSid, TargetDomainName,
+            SourceComputerId, SourceDomainController = Computer, _ResourceId, Computer
+    ) on $left.exists == 1
+    | project-away exists
+};
+union isfuzzy=true ASIM_Lockouts(), Native_Lockouts()
+| summarize
+    StartTime = min(TimeGenerated),
+    EndTime   = max(TimeGenerated),
+    LockoutsCount = count()
+    by Activity, Account, TargetSid, TargetDomainName, SourceComputerId, SourceDomainController
+| extend
+    timestamp = StartTime,
+    NTDomain  = tostring(split(Account, '\\', 0)),
+    Name      = tostring(split(Account, '\\', 1))

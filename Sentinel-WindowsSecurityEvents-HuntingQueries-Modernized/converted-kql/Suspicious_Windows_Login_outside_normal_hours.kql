@@ -1,0 +1,28 @@
+// Suspicious Windows Login Outside Normal Hours — ASIM + Universal
+let start = todatetime('{{StartTimeISO}}');
+let end   = todatetime('{{EndTimeISO}}');
+let StartHour = 8;
+let EndHour   = 18;
+let isimAuthenticationInstalled =
+  toscalar(union isfuzzy=true (datatable(x:string)[]),
+                       (imAuthentication | take 0) | getschema | count
+           | project Exists = (Count > 1));
+let ASIM_Logons = () {
+  (datatable(e:int)[1] | where isimAuthenticationInstalled)
+  | join kind=inner(
+      imAuthentication
+      | where TimeGenerated between(start .. end)
+      | where EventResult =~ "Success"
+    ) on $left.e == 1 | project-away e
+};
+let Native_Logons = () {
+  (datatable(e:int)[1] | where not(isimAuthenticationInstalled))
+  | join kind=inner(
+      SecurityEvent
+      | where TimeGenerated between(start .. end)
+      | where EventID == 4624
+    ) on $left.e == 1 | project-away e
+};
+union isfuzzy=true ASIM_Logons(), Native_Logons()
+| extend Hour = datetime_part("hour", TimeGenerated)
+| where Hour < StartHour or Hour > EndHour

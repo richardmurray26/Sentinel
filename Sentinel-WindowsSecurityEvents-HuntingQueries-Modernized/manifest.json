@@ -1,0 +1,74 @@
+{
+  "queries": [
+    {
+      "name": "ADAccountLockouts",
+      "kql": "converted-kql/ADAccountLockouts.kql",
+      "yaml": "converted-yaml/ADAccountLockouts.yaml"
+    },
+    {
+      "name": "FailedUserLogons",
+      "kql": "converted-kql/FailedUserLogons.kql",
+      "yaml": "converted-yaml/FailedUserLogons.yaml"
+    },
+    {
+      "name": "VIPAccountFailedLogons",
+      "kql": "converted-kql/VIPAccountFailedLogons.kql",
+      "yaml": "converted-yaml/VIPAccountFailedLogons.yaml"
+    },
+    {
+      "name": "WindowsSystemTimeChange",
+      "kql": "converted-kql/WindowsSystemTimeChange.kql",
+      "yaml": "converted-yaml/WindowsSystemTimeChange.yaml"
+    },
+    {
+      "name": "UserAccountCreatedDeleted",
+      "kql": "converted-kql/UserAccountCreatedDeleted.kql",
+      "yaml": "converted-yaml/UserAccountCreatedDeleted.yaml"
+    },
+    {
+      "name": "UserAccountAddedToPrivlegeGroup",
+      "kql": "converted-kql/UserAccountAddedToPrivlegeGroup.kql",
+      "yaml": "converted-yaml/UserAccountAddedToPrivlegeGroup.yaml"
+    },
+    {
+      "name": "UserAdd_RemToGroupByUnauthorizedUser",
+      "kql": "converted-kql/UserAdd_RemToGroupByUnauthorizedUser.kql",
+      "yaml": "converted-yaml/UserAdd_RemToGroupByUnauthorizedUser.yaml"
+    },
+    {
+      "name": "Suspicious_Windows_Login_outside_normal_hours",
+      "kql": "converted-kql/Suspicious_Windows_Login_outside_normal_hours.kql",
+      "yaml": "converted-yaml/Suspicious_Windows_Login_outside_normal_hours.yaml"
+    },
+    {
+      "name": "UsersOpenReadDeviceIdentityKey",
+      "kql": "converted-kql/UsersOpenReadDeviceIdentityKey.kql",
+      "yaml": "converted-yaml/UsersOpenReadDeviceIdentityKey.yaml"
+    },
+    {
+      "name": "CommandsexecutedbyWMIonnewhosts-potentialImpacket",
+      "kql": "converted-kql/CommandsexecutedbyWMIonnewhosts-potentialImpacket.kql",
+      "yaml": "converted-yaml/CommandsexecutedbyWMIonnewhosts-potentialImpacket.yaml"
+    },
+    {
+      "name": "ProcessEntropy",
+      "kql": "converted-kql/ProcessEntropy.kql",
+      "yaml": "converted-yaml/ProcessEntropy.yaml"
+    },
+    {
+      "name": "RareProcessPath",
+      "kql": "converted-kql/RareProcessPath.kql",
+      "yaml": "converted-yaml/RareProcessPath.yaml"
+    },
+    {
+      "name": "persistence_create_account",
+      "kql": "converted-kql/persistence_create_account.kql",
+      "yaml": "converted-yaml/persistence_create_account.yaml"
+    },
+    {
+      "name": "ExternalIPaddressinCommandLine",
+      "kql": "converted-kql/ExternalIPaddressinCommandLine.kql",
+      "yaml": "converted-yaml/ExternalIPaddressinCommandLine.yaml"
+    }
+  ]
+}

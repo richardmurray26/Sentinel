@@ -1,0 +1,16 @@
+// Rare Process Paths — using a 30d baseline
+let start = todatetime('{{StartTimeISO}}');
+let end   = todatetime('{{EndTimeISO}}');
+let baseline = 30d;
+let Historical =
+  SecurityEvent
+  | where TimeGenerated between(start - baseline .. start)
+  | where EventID == 4688
+  | summarize Count = count() by Process, ProcessName;
+let Current =
+  SecurityEvent
+  | where TimeGenerated between(start .. end)
+  | where EventID == 4688
+  | summarize CountCur = count() by Process, ProcessName;
+Current
+| join kind=leftanti Historical on ProcessName

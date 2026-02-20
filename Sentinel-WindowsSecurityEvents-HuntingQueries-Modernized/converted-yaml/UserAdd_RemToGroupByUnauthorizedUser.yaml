@@ -1,0 +1,45 @@
+name: UserAdd_RemToGroupByUnauthorizedUser
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // UserAdd_RemToGroupByUnauthorizedUser — ASIM + Universal
+  let start = todatetime('{{StartTimeISO}}');
+  let end   = todatetime('{{EndTimeISO}}');
+  let Allowed = datatable(AuthorizedUser:string, Domain:string)
+  [
+    "Admin1", "DOMAIN",
+    "Admin2", "DOMAIN"
+  ];
+  let AllowedAccounts = Allowed | extend Full = strcat(Domain, "\\", AuthorizedUser);
+  let isimGroupMgmt =
+    toscalar(union isfuzzy=true (datatable(x:string)[]),
+                         (vimGroupManagement | take 0) | getschema | count
+             | project Exists = (Count > 1));
+  let ASIM_Changes = () {
+    (datatable(e:int)[1] | where isimGroupMgmt)
+    | join kind=inner (
+        vimGroupManagement
+        | where TimeGenerated between(start .. end)
+        | where EventType in ("MemberAdded","MemberRemoved")
+        | extend Actor = SrcUserName, Account = DstUserName
+    ) on $left.e == 1 | project-away e
+  };
+  let Native_Changes = () {
+    (datatable(e:int)[1] | where not(isimGroupMgmt))
+    | join kind=inner (
+        SecurityEvent
+        | where TimeGenerated between(start .. end)
+        | where EventID in (4728,4729,4732,4733)
+        | extend Actor = SubjectUserName, Account = MemberName
+    ) on $left.e == 1 | project-away e
+  };
+  let All = union isfuzzy=true ASIM_Changes(), Native_Changes();
+  All
+  | where Actor !in(AllowedAccounts)
+version: 1.0.0-modernised

@@ -1,0 +1,28 @@
+name: WindowsSystemTimeChange
+description: |
+  Converted to ASIM-normalised, universal hunting query (KQL below).
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+tactics: []
+relevantTechniques: []
+query: |
+  // Windows system time changed — native SecurityEvent (4616)
+  let starttime = todatetime('{{StartTimeISO}}');
+  let endtime   = todatetime('{{EndTimeISO}}');
+  SecurityEvent
+  | where TimeGenerated between (starttime .. endtime)
+  | where EventID == 4616
+  | where not(ProcessName has_any (":\\Windows\\System32\\svchost.exe", ":\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe"))
+  | summarize
+      StartTime = min(TimeGenerated),
+      EndTime   = max(TimeGenerated),
+      Count     = count()
+      by Computer, EventID, Activity, Account, AccountType, NewTime, PreviousTime, ProcessName, ProcessId, SubjectAccount, SubjectUserSid, SourceComputerId, _ResourceId
+  | extend
+      HostName = tostring(split(Computer, '.', 0)[0]),
+      DnsDomain = tostring(strcat_array(array_slice(split(Computer, '.'), 1, -1), '.')),
+      NTDomain = tostring(split(SubjectAccount, '\\', 0)),
+      Name     = tostring(split(SubjectAccount, '\\', 1))
+version: 1.0.0-modernised

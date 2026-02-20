@@ -1,0 +1,24 @@
+// Persistence: Create Account — ASIM + Universal
+let start = todatetime('{{StartTimeISO}}');
+let end   = todatetime('{{EndTimeISO}}');
+let isimUM =
+  toscalar(union isfuzzy=true (datatable(x:string)[]),
+                       (vimUserManagement | take 0) | getschema | count
+           | project Exists = (Count > 1));
+let ASIM_Create = () {
+  (datatable(e:int)[1] | where isimUM)
+  | join kind=inner(
+      vimUserManagement
+      | where EventType == "UserCreated"
+      | where TimeGenerated between(start .. end)
+  ) on $left.e == 1 | project-away e
+};
+let Native_Create = () {
+  (datatable(e:int)[1] | where not(isimUM))
+  | join kind=inner(
+      SecurityEvent
+      | where EventID == 4720
+      | where TimeGenerated between(start .. end)
+  ) on $left.e == 1 | project-away e
+};
+union isfuzzy=true ASIM_Create(), Native_Create()
