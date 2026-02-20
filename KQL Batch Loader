@@ -1,0 +1,70 @@
+# 1. Configuration
+$ResourceGroupName = "Your-RG-Name"
+$WorkspaceName     = "Your-Sentinel-Workspace-Name"
+$KqlFolderPath     = "C:\Sentinel\Modernized-Queries"
+
+# 2. Connect
+Connect-AzAccount
+Set-AzContext -SubscriptionId "your-subscription-id"
+
+$KqlFiles = Get-ChildItem -Path $KqlFolderPath -Filter "*.kql"
+Write-Host "Scanning $KqlFolderPath for tagged queries..." -ForegroundColor Cyan
+
+foreach ($File in $KqlFiles) {
+    $Content = Get-Content -Path $File.FullName -Raw
+    
+    # Use Regex to extract Metadata from the // comments
+    $RuleName = ([regex]::Match($Content, "(?m)^// Name:\s*(.*)$").Groups[1].Value).Trim()
+    if (-not $RuleName) { $RuleName = $File.BaseName -replace "-", " " } # Fallback to filename
+
+    $Severity = ([regex]::Match($Content, "(?m)^// Severity:\s*(.*)$").Groups[1].Value).Trim()
+    if (-not $Severity) { $Severity = "Medium" } # Fallback to Medium
+
+    $TacticsString = ([regex]::Match($Content, "(?m)^// Tactics:\s*(.*)$").Groups[1].Value).Trim()
+    $Tactics = if ($TacticsString) { $TacticsString -split "," | ForEach-Object { $_.Trim() } } else { @("InitialAccess") }
+
+    $FreqString = ([regex]::Match($Content, "(?m)^// Frequency:\s*(.*)$").Groups[1].Value).Trim()
+    $FreqMins = if ($FreqString -match "(\d+)m") { [int]$Matches[1] } else { 60 } # Default 60m
+
+    Write-Host "Processing: $RuleName [$Severity] (Every $($FreqMins)m)" -ForegroundColor Yellow
+
+    # Define Universal Entity Mappings
+    $EntityMappings = @(
+        @{ EntityType = "Account"; FieldMappings = @(@{ Identifier = "FullName"; Column = "Account" }) },
+        @{ EntityType = "Host"; FieldMappings = @(@{ Identifier = "HostName"; Column = "Computer" }) }
+    )
+
+    # 3. Create or Update Rule
+    try {
+        $Params = @{
+            ResourceGroupName = $ResourceGroupName
+            WorkspaceName     = $WorkspaceName
+            Kind              = "Scheduled"
+            DisplayName       = "[Automated] $RuleName"
+            Enabled           = $true
+            Query             = $Content
+            QueryFrequency    = (New-TimeSpan -Minutes $FreqMins)
+            QueryPeriod       = (New-TimeSpan -Minutes $FreqMins)
+            Severity          = $Severity
+            TriggerOperator   = "GreaterThan"
+            TriggerThreshold  = 0
+            Tactics           = $Tactics
+            EntityMapping     = $EntityMappings
+            ErrorAction       = "Stop"
+        }
+
+        # Check if rule exists to decide between New or Set
+        $Existing = Get-AzSentinelAlertRule -ResourceGroupName $ResourceGroupName -WorkspaceName $WorkspaceName | Where-Object { $_.DisplayName -eq "[Automated] $RuleName" }
+        
+        if ($Existing) {
+            Set-AzSentinelAlertRule @Params -RuleId $Existing.Name
+            Write-Host "Successfully UPDATED $RuleName" -ForegroundColor Green
+        } else {
+            New-AzSentinelAlertRule @Params
+            Write-Host "Successfully CREATED $RuleName" -ForegroundColor Green
+        }
+    }
+    catch {
+        Write-Host "Error with $($File.Name): $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
