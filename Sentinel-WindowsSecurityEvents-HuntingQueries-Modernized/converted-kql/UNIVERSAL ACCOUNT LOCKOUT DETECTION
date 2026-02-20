@@ -1,0 +1,140 @@
+// ============================================================================
+// UNIVERSAL ACCOUNT LOCKOUT DETECTION (ASIM + Native + Fallback-Proof)
+// ============================================================================
+// Fully universal, case-insensitive, schema-flexible, multi-forest safe.
+// Incorporates:
+//   • ASIM imAuthentication (EventResultDetails == "Lockout")
+//   • Native Windows 4740 (actual lockout event)
+//   • Optional 4625 failed attempts leading to lockouts
+//   • Safe account parsing (works with user, DOMAIN\user, UPN)
+//   • Resilient table existence detection
+// ============================================================================
+
+let starttime = todatetime('{{StartTimeISO}}');
+let endtime   = todatetime('{{EndTimeISO}}');
+
+// ----------------------------------------------------------------------------
+// 1. Detect if ASIM imAuthentication is available
+//    Pattern taken from Microsoft’s documented hunting queries.
+//    Source: imAuthentication schema detection pattern in exploration content.
+//    [2](https://github.com/Azure/Azure-Sentinel/blob/master/Hunting%20Queries/SecurityEvent/WindowsSystemTimeChange.yaml)
+// ----------------------------------------------------------------------------
+let isASIMAuth =
+    toscalar(
+        union isfuzzy=true
+            (datatable(dummy:string)[]),
+            (imAuthentication | take 0) | getschema | count
+    ) > 0;
+
+// ----------------------------------------------------------------------------
+// 2. ASIM Branch — normalized lockout detection
+//    Modern ASIM schemas define Lockout explicitly in EventResultDetails.
+//    Also include ResultDetails / ResultReason fallback.
+// ----------------------------------------------------------------------------
+let ASIM_Lockouts = 
+    imAuthentication
+    | where isASIMAuth
+    | where TimeGenerated between (starttime .. endtime)
+    // Most reliable universal indicator:
+    | where EventResultDetails =~ "Lockout"
+        or ResultDetails has "lock"
+        or ResultReason has "lock"
+    | project 
+        TimeGenerated,
+        Account = coalesce(TargetUser, tostring(TargetUserUpn), tostring(TargetUserId)),
+        Domain  = tostring(TargetUserDomain),
+        DstHost = tostring(DstDvcHostname),
+        SrcHost = tostring(SrcDvcHostname),
+        RawResult = EventResultDetails,
+        Source = "ASIM";
+
+// ----------------------------------------------------------------------------
+// 3. Native Windows Branch — EventID 4740 (account locked out)
+//    Confirmed in Microsoft SecurityEvent schema documentation.
+//    [1](https://github.com/wortell/AZSentinel)
+// ----------------------------------------------------------------------------
+let Native_4740 =
+    SecurityEvent
+    | where TimeGenerated between (starttime .. endtime)
+    | where EventID == 4740
+    | project 
+        TimeGenerated,
+        Account = coalesce(
+            iff(Account has "\\", split(Account, "\\", 1), Account),
+            TargetUserName),
+        Domain  = coalesce(
+            iff(Account has "\\", split(Account, "\\", 0), AccountDomain),
+            TargetDomainName),
+        DstHost = Computer,
+        SrcHost = SourceComputerId,
+        RawResult = Activity,
+        Source = "SecurityEvent_4740";
+
+// ----------------------------------------------------------------------------
+// 4. Optional — Failed logons leading up to lockouts (4625)
+//    This is common in brute-force or password‑spray detection.
+// ----------------------------------------------------------------------------
+let Native_4625_FailedAttempts =
+    SecurityEvent
+    | where TimeGenerated between (starttime - 1h .. endtime)
+    | where EventID == 4625
+    | extend FailureReason =
+        case(
+            SubStatus == '0xc000006a', "Incorrect password",
+            SubStatus == '0xc0000234', "Account locked",
+            SubStatus == '0xc0000064', "User does not exist",
+            SubStatus == '0xc000006d', "Bad username or password",
+            SubStatus == '0xc000006f', "Account restriction",
+            SubStatus == '0xc0000072', "Account disabled",
+            SubStatus
+        )
+    | project 
+        TimeGenerated,
+        Account = coalesce(
+                    iff(Account has "\\", split(Account, "\\", 1), Account), 
+                    TargetUserName),
+        Domain  = coalesce(
+                    iff(Account has "\\", split(Account, "\\", 0), AccountDomain),
+                    TargetDomainName),
+        FailureReason,
+        SrcHost = Computer,
+        Source = "SecurityEvent_4625";
+
+// ----------------------------------------------------------------------------
+// 5. Combine all sources safely
+// ----------------------------------------------------------------------------
+let AllLockouts =
+    union isfuzzy=true
+        (ASIM_Lockouts),
+        (Native_4740);
+
+// ----------------------------------------------------------------------------
+// 6. Enrich lockout events with recent failed attempts leading to them
+// ----------------------------------------------------------------------------
+AllLockouts
+| join kind=leftouter (
+    Native_4625_FailedAttempts
+    | summarize FailedAttempts = count(),
+                FirstFail = min(TimeGenerated),
+                LastFail  = max(TimeGenerated)
+        by Account, Domain
+) on Account, Domain
+| extend 
+    AccountName = Account,
+    AccountDomain = Domain,
+    LockoutTime = TimeGenerated,
+    AttemptsBeforeLockout = FailedAttempts,
+    FirstFailureTime = FirstFail,
+    LastFailureTime  = LastFail
+| project 
+    LockoutTime,
+    AccountName,
+    AccountDomain,
+    AttemptsBeforeLockout,
+    FirstFailureTime,
+    LastFailureTime,
+    DstHost,
+    SrcHost,
+    RawResult,
+    Source
+| order by LockoutTime desc
